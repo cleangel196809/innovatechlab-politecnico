@@ -297,6 +297,8 @@ class CampusAgentJob(models.Model):
                     self._say("Certificación objetivo según la investigación: %s (%s)." % (cert.name, cert.exam_code))
             self.research_json = research
             self.certification_id = cert
+            if self._is_english(syl, p):
+                return self._run_english(syl, cert, research, p, target)
 
             # 4. Estructura
             self._say("Creando estructura y cronograma…", 28, "structure")
