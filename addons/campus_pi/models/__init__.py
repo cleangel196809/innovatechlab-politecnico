@@ -10,4 +10,5 @@ from . import account
 from . import res_config_settings
 from . import lesson_media
 from . import agent_job
+from . import agent_english
 from . import material
