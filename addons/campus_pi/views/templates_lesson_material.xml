@@ -78,7 +78,7 @@
             <t t-set="slides" t-value="lesson.slides()"/>
             <t t-set="sm" t-value="lesson.slide_meta()"/>
             <t t-set="nsl" t-value="len(slides)"/>
-            <div class="cp-deck cp-deck-pi" t-att-data-mode="lt" t-att-data-voice="'/campus/leccion/%s/voz/' % lesson.id">
+            <div class="cp-deck cp-deck-pi" t-att-data-mode="lt" t-att-data-voice="'/campus/leccion/%s/voz/' % lesson.id" t-att-data-lang="'en' if lesson.course_id.is_english() else 'es'">
                 <div class="cp-deck-stage">
                     <section t-foreach="slides" t-as="sl" t-attf-class="cp-slide cp-l-#{sl['layout']} #{'active' if sl_first else ''}"
                              t-att-data-say="lesson.narration(sl, sl_index, nsl)">
