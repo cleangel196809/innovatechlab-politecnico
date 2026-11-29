@@ -159,17 +159,90 @@ class CampusAiAgent(models.AbstractModel):
 
     @api.model
     def _json(self, text):
+        """Interpreta el JSON del modelo y repara los defectos más comunes."""
         text = (text or "").strip()
         text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.M).strip()
         start = min([i for i in (text.find("{"), text.find("[")) if i >= 0] or [0])
         end = max(text.rfind("}"), text.rfind("]"))
         chunk = text[start:end + 1]
+        last = None
+        # 1) tal cual y sin comas finales (strict=False admite saltos de línea dentro de cadenas)
+        for cand in (chunk, re.sub(r",\s*([}\]])", r"\1", chunk)):
+            try:
+                return json.loads(cand, strict=False)
+            except ValueError as e:
+                last = e
+        # 2) comillas sin escapar dentro de las cadenas
+        fixed = self._json_repair(chunk)
+        for cand in (fixed, re.sub(r",\s*([}\]])", r"\1", fixed)):
+            try:
+                return json.loads(cand, strict=False)
+            except ValueError as e:
+                last = e
+        # 3) respuesta cortada: cierra las llaves y corchetes que quedaron abiertos
+        closed = self._json_close(fixed)
         try:
-            return json.loads(chunk)
+            return json.loads(re.sub(r",\s*([}\]])", r"\1", closed), strict=False)
         except ValueError:
-            # Las comas finales son el error más común del modelo
-            fixed = re.sub(r",\s*([}\]])", r"\1", chunk)
-            return json.loads(fixed)
+            raise last
+
+    @staticmethod
+    def _json_repair(s):
+        """Escapa las comillas internas y los saltos de línea dentro de las cadenas JSON."""
+        out = []
+        in_str = False
+        i, n = 0, len(s)
+        while i < n:
+            c = s[i]
+            if not in_str:
+                out.append(c)
+                if c == '"':
+                    in_str = True
+            else:
+                if c == "\\":
+                    out.append(s[i:i + 2])
+                    i += 2
+                    continue
+                if c == '"':
+                    j = i + 1
+                    while j < n and s[j] in " \t\r\n":
+                        j += 1
+                    nxt = s[j] if j < n else ""
+                    if nxt in (",", ":", "}", "]", ""):
+                        out.append(c)
+                        in_str = False
+                    else:
+                        out.append('\\"')
+                elif c == "\n":
+                    out.append("\\n")
+                elif c == "\t":
+                    out.append("\\t")
+                elif c != "\r":
+                    out.append(c)
+            i += 1
+        return "".join(out)
+
+    @staticmethod
+    def _json_close(s):
+        """Cierra las cadenas, llaves y corchetes abiertos de un JSON cortado."""
+        stack = []
+        in_str = False
+        i, n = 0, len(s)
+        while i < n:
+            c = s[i]
+            if in_str:
+                if c == "\\":
+                    i += 1
+                elif c == '"':
+                    in_str = False
+            elif c == '"':
+                in_str = True
+            elif c in "{[":
+                stack.append("}" if c == "{" else "]")
+            elif c in "}]" and stack:
+                stack.pop()
+            i += 1
+        return s + ('"' if in_str else "") + "".join(reversed(stack))
 
     # ------------------------------------------------------- texto syllabus
     @api.model
