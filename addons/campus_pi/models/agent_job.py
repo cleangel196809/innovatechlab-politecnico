@@ -24,7 +24,7 @@ import threading
 import zipfile
 from xml.etree import ElementTree
 import time as _time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait as _futures_wait
 from datetime import datetime, time, timedelta
 
 from odoo import api, fields, models, _
@@ -154,6 +154,15 @@ class CampusAgentJob(models.Model):
         _logger.info("Agente %s: %s", self.id, msg)
         if not self.env.context.get("agent_sync"):
             self.env.cr.commit()
+
+    def _keepalive(self):
+        """Latido periodico: evita que Neon/SSL cierre la conexion inactiva durante las llamadas largas a la IA."""
+        try:
+            self.sudo().write({"heartbeat": fields.Datetime.now()})
+            if not self.env.context.get("agent_sync"):
+                self.env.cr.commit()
+        except Exception:  # noqa: BLE001
+            _logger.warning("Latido del agente %s fallo", self.id, exc_info=True)
 
     def is_stale(self):
         self.ensure_one()
@@ -491,7 +500,12 @@ class CampusAgentJob(models.Model):
         workers = llm.PROVIDERS.get(conf["provider"], {}).get("parallel", 1)
         tasks = [(k, n) for n in nucleos for k in ("content", "media")]
         with ThreadPoolExecutor(max_workers=max(1, min(workers, len(tasks)))) as ex:
-            results = list(ex.map(work, tasks))
+            futures = [ex.submit(work, t) for t in tasks]
+            pending = set(futures)
+            while pending:
+                _done, pending = _futures_wait(pending, timeout=20)
+                self._keepalive()
+            results = [f.result() for f in futures]
         agent._remember_model(conf)
         out = []
         for i, nuc in enumerate(nucleos):
