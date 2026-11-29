@@ -314,6 +314,12 @@ class CampusLessonMedia(models.Model):
             qs = own
         if not qs:
             return qs
+        nm = (self.name or "").lower()
+        for tag, dom in (("cuestionario inicial", "Cuestionario inicial"), ("cuestionario final", "Cuestionario final")):
+            if tag in nm:
+                part = qs.filtered(lambda q, d=dom: q.domain == d)
+                if len(part) >= 3:
+                    qs = part
         ids = sorted(qs.ids)
         rnd = random.Random(self.id)
         pick = rnd.sample(ids, min(n, len(ids)))
@@ -340,8 +346,12 @@ class CampusLessonMedia(models.Model):
         text = self.narration(slides[index], index, len(slides))
         if not text:
             return None
-        voice = icp.get_param("campus_pi.tts_voice") or tts.DEFAULT_VOICE
-        rate = icp.get_param("campus_pi.tts_rate") or tts.DEFAULT_RATE
+        if self.course_id.is_english():  # cursos de inglés: voz en inglés, un poco más lenta
+            voice = icp.get_param("campus_pi.tts_voice_en") or "en-US-JennyNeural"
+            rate = icp.get_param("campus_pi.tts_rate_en") or "-12%"
+        else:
+            voice = icp.get_param("campus_pi.tts_voice") or tts.DEFAULT_VOICE
+            rate = icp.get_param("campus_pi.tts_rate") or tts.DEFAULT_RATE
         key = hashlib.sha1(("%s|%s|%s" % (voice, rate, text)).encode()).hexdigest()
         Att = self.env["ir.attachment"].sudo()
         name = "campus_tts_%s.mp3" % key
