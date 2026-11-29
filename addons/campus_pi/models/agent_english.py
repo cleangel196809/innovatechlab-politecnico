@@ -322,10 +322,21 @@ class CampusAgentJobEnglish(models.Model):
             except Exception as err:  # noqa: BLE001
                 return {"_error": str(err)[:300]}
 
-        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(tasks)))) as ex:
-            futures = [ex.submit(work, t) for t in tasks]
-            self._en_wait(futures, total=len(tasks), base=34, span=50, label="Sesiones listas:")
-            results = [f.result() for f in futures]
+        results = {}
+        todo = list(tasks)
+        for rnd, nw in enumerate((min(workers, 4), 3, 2)):
+            if not todo:
+                break
+            if rnd:
+                self._say("Reintentando %d sesión(es) que la IA no devolvió (ronda %d)…" % (len(todo), rnd + 1))
+            with ThreadPoolExecutor(max_workers=max(1, min(nw, len(todo)))) as ex:
+                futs = {t: ex.submit(work, t) for t in todo}
+                self._en_wait(list(futs.values()), total=len(todo), base=34 + 16 * rnd, span=16,
+                              label="Sesiones listas (ronda %d):" % (rnd + 1))
+                for t, f in futs.items():
+                    results[t] = f.result()
+            todo = [t for t in todo if results[t].get("_error")]
+        results = [results[t] for t in tasks]
         agent._remember_model(conf)
         # 4. lecciones
         for t, data in zip(tasks, results):
