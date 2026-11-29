@@ -108,11 +108,13 @@
             }
             function bestVoice() {
                 if (!synth) { return null; }
-                var vs = synth.getVoices().filter(function (v) { return /^es/i.test(v.lang); });
+                var wantEn = deck.dataset.lang === "en";
+                var vs = synth.getVoices().filter(function (v) { return (wantEn ? /^en/i : /^es/i).test(v.lang); });
                 var score = function (v) {
                     var s = 0;
                     if (/natural|neural|online|google|premium|enhanced/i.test(v.name)) { s += 10; }
-                    if (/CO/.test(v.lang)) { s += 4; } else if (/419|MX|US/.test(v.lang)) { s += 3; }
+                    if (wantEn) { if (/US/.test(v.lang)) { s += 4; } else if (/GB/.test(v.lang)) { s += 3; } }
+                    else if (/CO/.test(v.lang)) { s += 4; } else if (/419|MX|US/.test(v.lang)) { s += 3; }
                     if (v.localService === false) { s += 1; }
                     return s;
                 };
@@ -147,9 +149,9 @@
                     if (!playing || my !== token) { return; }
                     if (k >= parts.length) { next(); return; }
                     var u = new SpeechSynthesisUtterance(parts[k].trim());
-                    u.lang = v ? v.lang : "es-CO";
+                    u.lang = v ? v.lang : (deck.dataset.lang === "en" ? "en-US" : "es-CO");
                     if (v) { u.voice = v; }
-                    u.rate = 0.97;
+                    u.rate = deck.dataset.lang === "en" ? 0.88 : 0.97;
                     u.pitch = 1;
                     u.onend = function () { done += parts[k].length; reveal(done / total); setTimeout(function () { speakPart(k + 1); }, 180); };
                     u.onerror = function () { speakPart(k + 1); };
