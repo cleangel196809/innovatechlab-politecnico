@@ -75,10 +75,15 @@
             var cap = deck.querySelector(".cp-deck-caption");
             var voiceUrl = deck.dataset.voice;
             var playLabel = playBtn ? playBtn.innerHTML : "";
-            var i = 0, playing = false, timer = null, audio = null, token = 0, serverOk = !!voiceUrl;
+            var i = 0, playing = false, timer = null, audio = null, token = 0, serverOk = !!voiceUrl, fbToken = -1;
             var synth = window.speechSynthesis;
             var cache = {};
             if (!slides.length) { return; }
+            if (deck.dataset.cpInit === "1") { return; }  // evita doble inicializacion (voz repetida)
+            deck.dataset.cpInit = "1";
+            var stopSelf = function () { if (playing) { stop(); } };
+            window.__cpDecks = window.__cpDecks || [];
+            window.__cpDecks.push(stopSelf);
             slides.forEach(function (_s, k) {
                 var b = document.createElement("button");
                 b.type = "button";
@@ -124,9 +129,13 @@
             }
             function next() {
                 if (!playing) { return; }
+                clearTimeout(timer);
                 if (i < slides.length - 1) { timer = setTimeout(function () { show(i + 1); say(); }, 700); } else { stop(); }
             }
             function sayBrowser(text, my) {
+                if (fbToken === my) { return; }  // onerror y catch de play() disparan ambos: una sola voz
+                fbToken = my;
+                if (synth) { synth.cancel(); }
                 if (!(synth && window.SpeechSynthesisUtterance)) {
                     timer = setTimeout(next, Math.max(5000, text.length * 65));
                     return;
@@ -153,6 +162,8 @@
                 var my = ++token;
                 var text = slides[i].dataset.say || "";
                 reveal(0);
+                Object.keys(cache).forEach(function (c) { cache[c].pause(); });
+                if (synth) { synth.cancel(); }
                 if (serverOk) {
                     audio = audioFor(i);
                     audio.currentTime = 0;
@@ -174,6 +185,7 @@
                 playing = false;
                 token++;
                 clearTimeout(timer);
+                Object.keys(cache).forEach(function (c) { cache[c].pause(); });
                 if (audio) { audio.pause(); }
                 if (synth) { synth.cancel(); }
                 if (playBtn) { playBtn.innerHTML = playLabel; }
@@ -182,6 +194,7 @@
             if (playBtn) {
                 playBtn.addEventListener("click", function () {
                     if (playing) { stop(); return; }
+                    (window.__cpDecks || []).forEach(function (fn) { if (fn !== stopSelf) { fn(); } });
                     playing = true;
                     playBtn.textContent = "⏸ Pausar";
                     say();
