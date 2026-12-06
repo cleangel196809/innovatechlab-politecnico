@@ -6,23 +6,64 @@
             <t t-set="title" t-value="course.name"/>
             <t t-call="campus_pi.course_header"/>
             <t t-set="type_ico" t-value="{'lectura': '📖', 'video': '🎬', 'presentacion': '🖼️', 'infografia': '🗺️', 'actividad': '✍️', 'caso': '🧩', 'quiz': '📝', 'sesion_virtual': '💻', 'sesion_presencial': '🏫', 'laboratorio': '🧪'}"/>
-            <div class="cp-course-layout">
-                <aside class="cp-index">
-                    <h4>Índice del curso</h4>
-                    <details t-foreach="course.section_ids" t-as="sec" t-att-open="'open' if (not lesson and sec_first) or (lesson and lesson.section_id == sec) else None">
-                        <summary>
-                            <span t-esc="sec.name"/>
-                            <small><t t-esc="len([l for l in sec.lesson_ids if l.id in done])"/>/<t t-esc="len(sec.lesson_ids)"/></small>
-                        </summary>
-                        <a t-foreach="sec.lesson_ids" t-as="l" t-attf-href="/campus/curso/#{course.id}/leccion/#{l.id}"
-                           t-attf-class="cp-index-item #{'active' if lesson and lesson.id == l.id else ''} #{'done' if l.id in done else ''}">
-                            <span class="cp-check" t-esc="'✔' if l.id in done else type_ico.get(l.lesson_type, '•')"/>
-                            <span t-esc="l.name"/>
-                        </a>
-                    </details>
+            <div class="cp-course-layout" id="cp-layout">
+                <aside class="cp-index" id="cp-index">
+                    <t t-set="all_l" t-value="course.section_ids.mapped('lesson_ids')"/>
+                    <t t-set="all_n" t-value="len(all_l)"/>
+                    <t t-set="all_d" t-value="len([x for x in all_l if x.id in done])"/>
+                    <t t-set="all_p" t-value="int(100.0 * all_d / all_n) if all_n else 0"/>
+                    <div class="cp-idx-top">
+                        <h4>Índice del curso</h4>
+                        <button type="button" class="cp-idx-toggle" data-cp-toggle-index="1" title="Ampliar el contenido">⇔</button>
+                    </div>
+                    <div class="cp-idx-total" id="cp-idx-total">
+                        <div class="cp-bar"><div id="cp-idx-total-bar" t-attf-style="width: #{all_p}%"/></div>
+                        <small><b id="cp-idx-total-d" t-esc="all_d"/> de <t t-esc="all_n"/> actividades cumplidas · <b id="cp-idx-total-p"><t t-esc="all_p"/></b> %</small>
+                    </div>
+                    <t t-set="groups" t-value="course.week_groups()"/>
+                    <t t-if="groups">
+                        <details t-foreach="groups" t-as="g" t-attf-class="cp-wk cp-wk-#{(g['n'] - 1) % 10 if g['n'] else 'x'}"
+                                 t-att-open="'open' if ((lesson and lesson.section_id in g['sections']) or (not lesson and g_first)) else None">
+                            <t t-set="gl" t-value="g['sections'].mapped('lesson_ids')"/>
+                            <t t-set="gd" t-value="len([x for x in gl if x.id in done])"/>
+                            <t t-set="gp" t-value="int(100.0 * gd / len(gl)) if gl else 0"/>
+                            <summary class="cp-wk-sum">
+                                <span class="cp-wk-title"><span class="cp-wk-ok" t-if="gl and gd == len(gl)">✔</span><t t-esc="g['label']"/></span>
+                                <small class="cp-wk-count"><b t-esc="gd"/>/<t t-esc="len(gl)"/></small>
+                                <div class="cp-bar cp-bar-sm"><div t-attf-style="width: #{gp}%"/></div>
+                            </summary>
+                            <details t-foreach="g['sections']" t-as="sec" class="cp-ses" t-att-open="'open' if (lesson and lesson.section_id == sec) else None">
+                                <summary class="cp-ses-sum">
+                                    <span t-esc="sec.name.split(' · ', 1)[-1] if g['n'] else sec.name"/>
+                                    <small><t t-esc="len([x for x in sec.lesson_ids if x.id in done])"/>/<t t-esc="len(sec.lesson_ids)"/></small>
+                                </summary>
+                                <a t-foreach="sec.lesson_ids" t-as="l" t-attf-href="/campus/curso/#{course.id}/leccion/#{l.id}" t-att-title="l.name"
+                                   t-attf-class="cp-index-item #{'active' if lesson and lesson.id == l.id else ''} #{'done' if l.id in done else ''}">
+                                    <span class="cp-tick" t-att-data-lesson="l.id"><t t-if="l.id in done">✔</t></span>
+                                    <span class="cp-ico" t-esc="type_ico.get(l.lesson_type, '•')"/>
+                                    <span class="cp-name" t-esc="l.name.split(' · ', 1)[-1] if ' · ' in l.name else l.name"/>
+                                </a>
+                            </details>
+                        </details>
+                    </t>
+                    <t t-else="">
+                        <details t-foreach="course.section_ids" t-as="sec" t-att-open="'open' if (not lesson and sec_first) or (lesson and lesson.section_id == sec) else None">
+                            <summary>
+                                <span t-esc="sec.name"/>
+                                <small><t t-esc="len([l for l in sec.lesson_ids if l.id in done])"/>/<t t-esc="len(sec.lesson_ids)"/></small>
+                            </summary>
+                            <a t-foreach="sec.lesson_ids" t-as="l" t-attf-href="/campus/curso/#{course.id}/leccion/#{l.id}"
+                               t-attf-class="cp-index-item #{'active' if lesson and lesson.id == l.id else ''} #{'done' if l.id in done else ''}">
+                                <span class="cp-tick" t-att-data-lesson="l.id"><t t-if="l.id in done">✔</t></span>
+                                <span class="cp-ico" t-esc="type_ico.get(l.lesson_type, '•')"/>
+                                <span class="cp-name" t-esc="l.name"/>
+                            </a>
+                        </details>
+                    </t>
                 </aside>
 
                 <section class="cp-content">
+                    <div class="cp-content-tools"><button type="button" class="cp-btn cp-btn-ghost cp-btn-sm" data-cp-toggle-index="1" id="cp-wide-btn">⇔ Ampliar contenido</button></div>
                     <!-- Portada del curso (estilo aula virtual PI: Inicio, núcleos, cierre) -->
                     <t t-if="not lesson">
                         <div class="cp-card">
