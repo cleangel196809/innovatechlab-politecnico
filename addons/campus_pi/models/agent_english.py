@@ -395,3 +395,77 @@ class CampusAgentJobEnglish(models.Model):
         self._say("✅ Curso listo: %d lecciones y %d preguntas. Revísalo y publícalo." % (
             len(course.lesson_ids), len(course.question_ids)), 100, "sources")
         return True
+
+    def _run_english_repair(self):
+        """Regenera solo las sesiones indicadas (semana, sesion) de un curso de ingles ya creado."""
+        self.ensure_one()
+        from ..tools import llm
+        agent = self.env["campus.ai.agent"].sudo()
+        p = self.params or {}
+        course = self.env["campus.course"].sudo().browse(int(p.get("course_id") or 0))
+        pairs = [(int(a), int(b)) for a, b in (p.get("repair_sessions") or [])]
+        self.write({"course_id": course.id, "state": "running"})
+        conf = agent.bulk_conf() if self.economy else agent._llm_conf()
+        workers = 6 if conf["provider"] == "anthropic" else max(1, llm.PROVIDERS.get(conf["provider"], {}).get("parallel", 1))
+        level = "A1"
+        for lv in ("A1", "A2", "B1", "B2", "C1", "C2"):
+            if lv in (course.name or ""):
+                level = lv
+                break
+
+        def find_sec(n, s):
+            pre = "Semana %d · Sesión %d " % (n, s)
+            return course.section_ids.filtered(lambda x: (x.name or "").startswith(pre))[:1]
+
+        def week_of(n):
+            ses = []
+            for s in range(1, SESSIONS + 1):
+                sec = find_sec(n, s)
+                title = (sec.name or "").split(" – ", 1)[-1] if sec else "Sesión %d" % s
+                ses.append({"titulo": title, "objetivo": (sec.objective or "") if sec else "", "enfoque": ""})
+            return {"numero": n, "tema": "Semana %d" % n, "objetivo": ses[0]["objetivo"], "gramatica": [],
+                    "vocabulario": [], "sesiones": ses,
+                    "taller": {"titulo": "", "objetivo": "", "agenda": [], "dialogos": [], "evaluacion": ""}}
+
+        tasks = [t for t in pairs if find_sec(*t)]
+        wks = {n: week_of(n) for n in set(t[0] for t in tasks)}
+        prompts = {t: self._en_session_prompt({"asignatura": "Inglés"}, wks[t[0]], t[1], level) for t in tasks}
+        self._say("Reparando %d sesión(es) con contenido base en «%s»…" % (len(tasks), course.name), 5, "content")
+
+        def work(t):
+            try:
+                return agent._json_call(conf, EN_SYSTEM, prompts[t], "la semana %d sesión %d" % t, max_tokens=12000,
+                                        retry_hint="usa 6 diapositivas, 6 escenas, lectura de 400 palabras y 4 preguntas por cuestionario.")
+            except Exception as err:  # noqa: BLE001
+                return {"_error": str(err)[:300]}
+
+        results = {}
+        todo = list(tasks)
+        for rnd, nw in enumerate((min(workers, 3), 2, 1)):
+            if not todo:
+                break
+            if rnd:
+                self._say("Reintentando %d sesión(es) (ronda %d)…" % (len(todo), rnd + 1))
+            with ThreadPoolExecutor(max_workers=max(1, min(nw, len(todo)))) as ex:
+                futs = {t: ex.submit(work, t) for t in todo}
+                self._en_wait(list(futs.values()), total=len(todo), base=10 + 25 * rnd, span=25,
+                              label="Sesiones listas (ronda %d):" % (rnd + 1))
+                for t, f in futs.items():
+                    results[t] = f.result()
+            todo = [t for t in todo if results[t].get("_error")]
+        agent._remember_model(conf)
+        ok = 0
+        for t in tasks:
+            data = results.get(t) or {}
+            if data.get("_error"):
+                self._say("⚠️ Semana %d sesión %d: sigue sin respuesta de la IA; se conserva el contenido anterior." % t)
+                continue
+            sec = find_sec(*t)
+            sec.lesson_ids.unlink()
+            course.question_ids.filtered(lambda q: q.section_id == sec).unlink()
+            title = (sec.name or "").split(" – ", 1)[-1]
+            self._en_session_lessons(sec, wks[t[0]], t[1], data, title)
+            ok += 1
+        self.write({"state": "done", "date_done": fields.Datetime.now(), "progress": 100})
+        self._say("✅ Reparación lista: %d de %d sesiones actualizadas en «%s»." % (ok, len(tasks), course.name), 100, "sources")
+        return True
