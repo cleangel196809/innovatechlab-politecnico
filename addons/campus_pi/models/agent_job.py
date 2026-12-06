@@ -196,6 +196,8 @@ class CampusAgentJob(models.Model):
                     "provider": agent.provider_label() if use_ai else "Sin IA (solo syllabus)"})
         try:
             p = self.params or {}
+            if p.get("repair_sessions"):
+                return self._run_english_repair()
             # 1. Syllabus
             target = self.regenerate_course_id
             if target and not self.use_ai:
