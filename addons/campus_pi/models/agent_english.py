@@ -70,6 +70,25 @@ class CampusCourseEnglish(models.Model):
         self.ensure_one()
         return bool(ENGLISH_RE.search(self.name or ""))
 
+    def week_groups(self):
+        """Agrupa las secciones «Semana N · …» por semana para el índice lateral. Lista vacía si el curso no
+        usa semanas (el índice entonces se muestra como siempre)."""
+        self.ensure_one()
+        groups, cur = [], None
+        for sec in self.section_ids:
+            m = re.match(r"\s*Semana\s+(\d+)", sec.name or "")
+            if m:
+                n = int(m.group(1))
+                if cur and cur["n"] == n:
+                    cur["sections"] = cur["sections"] | sec
+                else:
+                    cur = {"n": n, "label": "Semana %d" % n, "sections": sec}
+                    groups.append(cur)
+            else:
+                cur = None
+                groups.append({"n": 0, "label": sec.name, "sections": sec})
+        return groups if any(g["n"] for g in groups) else []
+
 
 class CampusAgentJobEnglish(models.Model):
     _inherit = "campus.agent.job"
