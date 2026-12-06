@@ -383,4 +383,92 @@
             });
         }
     });
+
+    /* ===== Indice por semanas: ampliar contenido, aviso de avance y progreso en vivo ===== */
+    function cpToast(msg) {
+        var t = document.createElement("div");
+        t.className = "cp-toast";
+        t.textContent = msg;
+        document.body.appendChild(t);
+        setTimeout(function () { t.classList.add("show"); }, 20);
+        setTimeout(function () { t.classList.remove("show"); setTimeout(function () { t.remove(); }, 400); }, 3200);
+    }
+    function cpRecalc() {
+        var items = document.querySelectorAll("#cp-index .cp-index-item");
+        var seen = {}, n = 0, d = 0;
+        items.forEach(function (a) {
+            var key = a.getAttribute("href");
+            if (seen[key]) { return; }
+            seen[key] = 1; n++;
+            if (a.classList.contains("done")) { d++; }
+        });
+        var p = n ? Math.floor(100 * d / n) : 0;
+        var bar = document.getElementById("cp-idx-total-bar"), de = document.getElementById("cp-idx-total-d"), pe = document.getElementById("cp-idx-total-p");
+        if (bar) { bar.style.width = p + "%"; }
+        if (de) { de.textContent = d; }
+        if (pe) { pe.textContent = p; }
+        document.querySelectorAll("#cp-index details.cp-wk").forEach(function (w) {
+            var its = w.querySelectorAll(".cp-index-item"), ok = 0;
+            its.forEach(function (a) { if (a.classList.contains("done")) { ok++; } });
+            var b = w.querySelector(".cp-wk-count b"), f = w.querySelector(".cp-bar-sm > div");
+            if (b) { b.textContent = ok; }
+            if (f) { f.style.width = (its.length ? Math.floor(100 * ok / its.length) : 0) + "%"; }
+            var title = w.querySelector(".cp-wk-title"), mark = w.querySelector(".cp-wk-ok");
+            if (its.length && ok === its.length && !mark && title) {
+                var s = document.createElement("span"); s.className = "cp-wk-ok"; s.textContent = "\u2714"; title.insertBefore(s, title.firstChild);
+            }
+        });
+        document.querySelectorAll("#cp-index details.cp-ses").forEach(function (w) {
+            var its = w.querySelectorAll(".cp-index-item"), ok = 0, sm = w.querySelector("summary small");
+            its.forEach(function (a) { if (a.classList.contains("done")) { ok++; } });
+            if (sm) { sm.textContent = ok + "/" + its.length; }
+        });
+    }
+    function cpMarkDone(a) {
+        a.classList.add("done");
+        var tk = a.querySelector(".cp-tick");
+        if (tk) { tk.textContent = "\u2714"; }
+    }
+    function cpAutoComplete() {
+        var form = document.querySelector("form[action$='/completar']");
+        var active = document.querySelector("#cp-index .cp-index-item.active");
+        if (!form || !active || active.classList.contains("done")) { return; }
+        var fd = new FormData(form);
+        fetch(form.getAttribute("action"), { method: "POST", body: fd, credentials: "same-origin", redirect: "follow" })
+            .then(function (r) {
+                if (!r.ok) { return; }
+                document.querySelectorAll("#cp-index .cp-index-item.active").forEach(cpMarkDone);
+                cpRecalc();
+                cpToast("\u2714 Actividad completada");
+                form.style.display = "none";
+            }).catch(function () {});
+    }
+    document.addEventListener("DOMContentLoaded", function () {
+        var lay = document.getElementById("cp-layout");
+        document.querySelectorAll("[data-cp-toggle-index], #cp-wide-btn").forEach(function (b) {
+            b.addEventListener("click", function (e) {
+                e.preventDefault();
+                if (!lay) { return; }
+                var wide = lay.classList.toggle("cp-wide");
+                var wb = document.getElementById("cp-wide-btn");
+                if (wb) { wb.textContent = wide ? "\u21C4 Mostrar \u00EDndice" : "\u21D4 Ampliar contenido"; }
+                try { sessionStorage.setItem("cpWide", wide ? "1" : "0"); } catch (x) {}
+            });
+        });
+        try { if (lay && sessionStorage.getItem("cpWide") === "1") { lay.classList.add("cp-wide"); var wb2 = document.getElementById("cp-wide-btn"); if (wb2) { wb2.textContent = "\u21C4 Mostrar \u00EDndice"; } } } catch (x) {}
+        // aviso tras completar manualmente (la pagina se recarga)
+        document.querySelectorAll("form[action$='/completar']").forEach(function (f) {
+            f.addEventListener("submit", function () { try { sessionStorage.setItem("cpToast", "1"); } catch (x) {} });
+        });
+        try { if (sessionStorage.getItem("cpToast") === "1") { sessionStorage.removeItem("cpToast"); cpToast("\u2714 Actividad completada"); } } catch (x) {}
+        // presentacion vista hasta la ultima diapositiva => actividad cumplida
+        document.querySelectorAll(".cp-deck").forEach(function (deck) {
+            var dots = deck.querySelector(".cp-dots") || deck;
+            var fired = false;
+            new MutationObserver(function () {
+                var bs = deck.querySelectorAll(".cp-dots button");
+                if (!fired && bs.length > 1 && bs[bs.length - 1].classList.contains("on")) { fired = true; setTimeout(cpAutoComplete, 2500); }
+            }).observe(dots, { attributes: true, subtree: true, attributeFilter: ["class"] });
+        });
+    });
 })();
