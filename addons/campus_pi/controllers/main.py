@@ -669,6 +669,26 @@ class Campus(http.Controller):
             job.action_retry()
         return request.redirect("/campus/admin/agente/%s" % job.id)
 
+    @http.route("/campus/admin/curso/<int:course_id>/reparar-sesiones", type="http", auth="user",
+                methods=["POST"], sitemap=False)
+    def admin_course_repair_sessions(self, course_id, **kw):
+        redirect = self._require("admin")
+        if redirect:
+            return redirect
+        course = request.env["campus.course"].sudo().browse(course_id)
+        pairs = []
+        for item in (kw.get("sesiones") or "").split(","):
+            if "-" in item:
+                a, b = item.split("-", 1)
+                if a.strip().isdigit() and b.strip().isdigit():
+                    pairs.append([int(a), int(b)])
+        job = request.env["campus.agent.job"].sudo().create({
+            "name": "Reparar sesiones · %s" % course.name, "course_id": course.id,
+            "params": {"course_id": course.id, "repair_sessions": pairs}, "use_ai": True,
+            "economy": True, "deep_research": False, "state": "queued"})
+        job.action_start()
+        return request.redirect("/campus/admin/agente/%s" % job.id)
+
     @http.route("/campus/admin/cursos", type="http", auth="user", sitemap=False)
     def admin_courses(self, **kw):
         redirect = self._require("admin")
